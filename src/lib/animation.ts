@@ -1,329 +1,377 @@
-export interface AnimState {
-  width: number;
-  height: number;
-  name: string;
-  stars: { x: number; y: number; size: number; phase: number; speed: number }[];
-  snow: { x: number; y: number; r: number; speed: number; drift: number; phase: number }[];
-  ornaments: { x: number; y: number; phase: number }[];
-  particles: { x: number; y: number; vx: number; vy: number; life: number; maxLife: number }[];
-  fireworks: { cx: number; cy: number; t0: number; color: string; particles: { x: number; y: number; vx: number; vy: number; life: number }[] }[];
+"use client";
+
+const PALETTE = " .,:;i1tfLCG08@#$%&MW";
+const EXTRA = "*+xoO#@%&/\\|-_";
+const CHARS = PALETTE + EXTRA;
+
+function clamp(v: number, a: number, b: number) {
+  return Math.max(a, Math.min(b, v));
 }
 
-export function createAnimState(width: number, height: number, name: string): AnimState {
-  const stars = Array.from({ length: 120 }, () => ({
-    x: Math.random() * width,
-    y: Math.random() * height * 0.7,
-    size: 0.5 + Math.random() * 1.8,
-    phase: Math.random() * Math.PI * 2,
-    speed: 0.5 + Math.random() * 1.5,
-  }));
-  const snow = Array.from({ length: 90 }, () => ({
-    x: Math.random() * width,
-    y: Math.random() * height,
-    r: 1 + Math.random() * 2.5,
-    speed: 20 + Math.random() * 40,
-    drift: (Math.random() - 0.5) * 30,
-    phase: Math.random() * Math.PI * 2,
-  }));
-  // ornaments positions relative to tree center; filled later scaled
-  const ornaments: { x: number; y: number; phase: number }[] = [];
-  const cx = width / 2;
-  const cy = height * 0.42;
-  const treeH = height * 0.45;
-  for (let i = 0; i < 28; i++) {
-    const row = Math.floor(Math.random() * 7) + 1;
-    const frac = row / 8;
-    const halfW = (treeH * frac * 0.5) * (0.3 + Math.random() * 0.7);
-    ornaments.push({
-      x: cx + (Math.random() - 0.5) * halfW * 2,
-      y: cy - treeH * 0.5 + frac * treeH + (Math.random() - 0.5) * 8,
-      phase: Math.random() * Math.PI * 2,
-    });
+function easeInOut(t: number) {
+  return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+}
+
+function easeOut(t: number) {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+export function createController(canvas: HTMLCanvasElement, name: string, width: number, height: number) {
+  const ctx = canvas.getContext("2d")!;
+  canvas.width = width;
+  canvas.height = height;
+
+  const off = document.createElement("canvas");
+  off.width = width;
+  off.height = height;
+  const octx = off.getContext("2d", { willReadFrequently: true })!;
+
+  const CELL_W = Math.max(8, Math.floor(width / 150));
+  const CELL_H = Math.max(12, Math.floor(height / 60));
+  const COLS = Math.floor(width / CELL_W);
+  const ROWS = Math.floor(height / CELL_H);
+  const FONT_SIZE = Math.floor(CELL_H * 0.95);
+
+  // snow particles
+  const snow: { x: number; y: number; v: number; s: number }[] = [];
+  for (let i = 0; i < 180; i++) {
+    snow.push({ x: Math.random() * width, y: Math.random() * height, v: 20 + Math.random() * 40, s: 0.5 + Math.random() * 1.5 });
   }
-  const particles = Array.from({ length: 60 }, () => ({
-    x: Math.random() * width,
-    y: Math.random() * height,
-    vx: (Math.random() - 0.5) * 20,
-    vy: (Math.random() - 0.5) * 20,
-    life: Math.random(),
-    maxLife: 4 + Math.random() * 6,
-  }));
-
-  const fireworks: AnimState["fireworks"] = [];
-  const colors = ["#ffd700", "#ff6b6b", "#5cffb0", "#6bc5ff", "#ff9ff3", "#ffeaa7"];
-  const triggers = [8, 12, 18, 24, 26, 28, 30, 32, 33, 34.5];
-  for (const t0 of triggers) {
-    const fws = Array.from({ length: 1 }, () => {
-      const cx2 = width * (0.15 + Math.random() * 0.7);
-      const cy2 = height * (0.15 + Math.random() * 0.45);
-      const col = colors[Math.floor(Math.random() * colors.length)];
-      const parts = Array.from({ length: 48 }, (_, i) => {
-        const ang = (i / 48) * Math.PI * 2 + Math.random() * 0.3;
-        const spd = 80 + Math.random() * 120;
-        return { x: cx2, y: cy2, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, life: 1 };
-      });
-      return { cx: cx2, cy: cy2, t0, color: col, particles: parts };
-    });
-    fireworks.push(...fws);
-  }
-
-  return { width, height, name, stars, snow, ornaments, particles, fireworks };
-}
-
-const DURATION = 36;
-
-export function getDuration() { return DURATION; }
-
-
-
-function sceneAlpha(t: number, start: number, end: number, fade = 0.6) {
-  if (t < start || t > end) return 0;
-  const inF = Math.min(1, (t - start) / fade);
-  const outF = Math.min(1, (end - t) / fade);
-  return Math.min(inF, outF);
-}
-
-export function drawFrame(ctx: CanvasRenderingContext2D, t: number, s: AnimState) {
-  const { width: W, height: H } = s;
-  ctx.clearRect(0, 0, W, H);
-
-  // background gradient
-  const bg = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * 0.8);
-  bg.addColorStop(0, "#0a1a3a");
-  bg.addColorStop(0.5, "#050d24");
-  bg.addColorStop(1, "#020611");
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, W, H);
-
-  // vignette
-  const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
-  vg.addColorStop(0, "rgba(0,0,0,0)");
-  vg.addColorStop(1, "rgba(0,0,0,0.55)");
-  ctx.fillStyle = vg;
-  ctx.fillRect(0, 0, W, H);
-
   // stars
-  for (const st of s.stars) {
-    const tw = 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(t * st.speed + st.phase));
-    ctx.globalAlpha = tw;
-    ctx.fillStyle = "#cfe8ff";
-    ctx.beginPath();
-    ctx.arc(st.x, st.y, st.size, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
+  const stars: { x: number; y: number; p: number }[] = [];
+  for (let i = 0; i < 60; i++) stars.push({ x: Math.random() * width, y: Math.random() * height * 0.6, p: Math.random() * Math.PI * 2 });
 
-  // tree intensity based on scene
-  const treeReveal = Math.min(1, Math.max(0, (t - 1) / 4)); // 1-5s
-  const treeBright = 0.6 + 0.4 * Math.sin(t * 2);
+  const DURATION = 34;
+  let playing = false;
+  let startTime = 0;
+  let raf = 0;
+  let seekT = 0;
+  let isSeeking = false;
 
-  // ASCII tree
-  drawTree(ctx, s, t, treeReveal, treeBright);
-
-  // ornaments lights
-  if (treeReveal > 0) {
-    for (const o of s.ornaments) {
-      const pulse = 0.5 + 0.5 * Math.sin(t * 3 + o.phase);
-      const colors = ["#ffd700", "#ff5c5c", "#5cffb0", "#6bc5ff"];
-      const col = colors[Math.floor((t * 2 + o.phase) % colors.length)];
-      ctx.globalAlpha = treeReveal * (0.6 + 0.4 * pulse);
-      ctx.fillStyle = col;
-      ctx.shadowColor = col;
-      ctx.shadowBlur = 12;
-      ctx.beginPath();
-      ctx.arc(o.x, o.y, 3 + pulse * 2, 0, Math.PI * 2);
-      ctx.fill();
+  function cameraAt(t: number) {
+    // returns {zoom, panX, panY}
+    let zoom = 1;
+    let panX = 0;
+    let panY = 0;
+    if (t < 5) {
+      zoom = 0.85 + (t / 5) * 0.15;
+    } else if (t < 12) {
+      const u = (t - 5) / 7;
+      zoom = 1 + easeInOut(u) * 0.25;
+      panX = easeInOut(u) * 40;
+    } else if (t < 18) {
+      const u = (t - 12) / 6;
+      zoom = 1.25 + Math.sin(u * Math.PI) * 0.1;
+      panX = 40 - easeInOut(u) * 80;
+      panY = Math.sin(u * Math.PI * 2) * 15;
+    } else if (t < 24) {
+      const u = (t - 18) / 6;
+      zoom = 1.25 + easeInOut(u) * 0.9;
+      panX = -40 + easeInOut(u) * 40;
+      panY = -20 * easeInOut(u);
+    } else {
+      const u = clamp((t - 24) / 4, 0, 1);
+      zoom = 2.15 - easeInOut(u) * 1.15;
+      panX = 0;
+      panY = 0;
     }
-    ctx.shadowBlur = 0;
-    ctx.globalAlpha = 1;
+    return { zoom, panX, panY };
   }
 
-  // particles (golden drift)
-  for (const p of s.particles) {
-    const px = (p.x + p.vx * t * 0.5 + W) % W;
-    const py = (p.y + p.vy * t * 0.5 + H) % H;
-    const a = 0.15 + 0.25 * (0.5 + 0.5 * Math.sin(t + p.life));
-    ctx.globalAlpha = a;
-    ctx.fillStyle = "#ffd700";
-    ctx.beginPath();
-    ctx.arc(px, py, 1.2, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
+  function drawScene(t: number) {
+    const W = width, H = height;
+    octx.setTransform(1, 0, 0, 1, 0, 0);
+    // background
+    const bg = octx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, "#0a1a3a");
+    bg.addColorStop(0.5, "#0d2040");
+    bg.addColorStop(1, "#050d1f");
+    octx.fillStyle = bg;
+    octx.fillRect(0, 0, W, H);
 
-  // snow
-  for (const fl of s.snow) {
-    const y = (fl.y + fl.speed * t) % (H + 20);
-    const x = fl.x + Math.sin(t * 0.8 + fl.phase) * fl.drift;
-    ctx.globalAlpha = 0.7;
-    ctx.fillStyle = "#ffffff";
-    ctx.beginPath();
-    ctx.arc(x, y, fl.r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
+    const cam = cameraAt(t);
+    octx.save();
+    octx.translate(W / 2 + cam.panX, H / 2 + cam.panY);
+    octx.scale(cam.zoom, cam.zoom);
+    octx.translate(-W / 2, -H / 2);
 
-  // fireworks
-  drawFireworks(ctx, s, t);
-
-  // text scenes
-  drawTextScenes(ctx, s, t);
-}
-
-function drawTree(ctx: CanvasRenderingContext2D, s: AnimState, t: number, reveal: number, bright: number) {
-  const { width: W, height: H } = s;
-  const cx = W / 2;
-  const cy = H * 0.42;
-  const lines = [
-    "        *",
-    "       /\\",
-    "      /**\\",
-    "     /****\\",
-    "    /******\\",
-    "   /********\\",
-    "  /**********\\",
-    " /************\\",
-    "       ||",
-    "       ||",
-  ];
-  // scale font based on height
-  const fontSize = Math.max(10, Math.round(H / 46));
-  ctx.font = `${fontSize}px "Geist Mono", "Courier New", monospace`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  const lineH = fontSize * 1.15;
-  const totalH = lines.length * lineH;
-  const startY = cy - totalH / 2;
-  ctx.globalAlpha = reveal;
-  for (let i = 0; i < lines.length; i++) {
-    const y = startY + i * lineH;
-    // glow
-    ctx.shadowColor = `rgba(255, 215, 0, ${0.4 + 0.3 * bright})`;
-    ctx.shadowBlur = 18 * bright;
-    ctx.fillStyle = i === 0 ? "#ffeaa7" : "#5cffb0";
-    // slight color shift on branches
-    if (i > 1 && i < 8) ctx.fillStyle = "#7dffb3";
-    ctx.fillText(lines[i], cx, y);
-  }
-  ctx.shadowBlur = 0;
-  ctx.globalAlpha = 1;
-}
-
-function drawFireworks(ctx: CanvasRenderingContext2D, s: AnimState, t: number) {
-  for (const fw of s.fireworks) {
-    const dt = t - fw.t0;
-    if (dt < 0 || dt > 1.6) continue;
-    const progress = dt / 1.6;
-    const fade = 1 - progress;
-    ctx.globalAlpha = fade;
-    ctx.shadowColor = fw.color;
-    ctx.shadowBlur = 10;
-    for (const p of fw.particles) {
-      const x = p.x + p.vx * dt * 0.6;
-      const y = p.y + p.vy * dt * 0.6 + 60 * dt * dt; // gravity
-      ctx.fillStyle = fw.color;
-      ctx.beginPath();
-      ctx.arc(x, y, 2.2 * fade + 0.5, 0, Math.PI * 2);
-      ctx.fill();
+    // stars
+    for (const s of stars) {
+      const a = 0.3 + 0.7 * Math.abs(Math.sin(t * 1.5 + s.p));
+      octx.fillStyle = `rgba(255,240,180,${a})`;
+      octx.fillRect(s.x, s.y, 2, 2);
     }
-    // core flash
-    if (dt < 0.15) {
-      ctx.globalAlpha = 1 - dt / 0.15;
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.arc(fw.cx, fw.cy, 12 * (1 - dt / 0.15) + 4, 0, Math.PI * 2);
-      ctx.fill();
+
+    // window (right side) with snowy outside
+    const wx = W * 0.62, wy = H * 0.18, ww = W * 0.28, wh = H * 0.42;
+    octx.fillStyle = "#1a2a4a";
+    octx.fillRect(wx - 8, wy - 8, ww + 16, wh + 16);
+    const wbg = octx.createLinearGradient(wx, wy, wx, wy + wh);
+    wbg.addColorStop(0, "#2a4a7a");
+    wbg.addColorStop(1, "#0a1a3a");
+    octx.fillStyle = wbg;
+    octx.fillRect(wx, wy, ww, wh);
+    // snow outside
+    octx.fillStyle = "rgba(255,255,255,0.7)";
+    for (let i = 0; i < 40; i++) {
+      const sx = wx + ((i * 37 + t * 10) % ww);
+      const sy = wy + ((i * 53 + t * 25) % wh);
+      octx.fillRect(sx, sy, 2, 2);
     }
-    ctx.shadowBlur = 0;
-    ctx.globalAlpha = 1;
-  }
-}
+    // window frame
+    octx.strokeStyle = "#5a4a3a";
+    octx.lineWidth = 6;
+    octx.strokeRect(wx, wy, ww, wh);
+    octx.beginPath();
+    octx.moveTo(wx + ww / 2, wy); octx.lineTo(wx + ww / 2, wy + wh);
+    octx.moveTo(wx, wy + wh / 2); octx.lineTo(wx + ww, wy + wh / 2);
+    octx.stroke();
 
-function textWithGlow(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, color: string, glow: string, alpha = 1) {
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.font = `bold ${size}px "Geist", system-ui, sans-serif`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.shadowColor = glow;
-  ctx.shadowBlur = 24;
-  ctx.fillStyle = color;
-  ctx.fillText(text, x, y);
-  // second pass for crisp
-  ctx.shadowBlur = 0;
-  ctx.fillText(text, x, y);
-  ctx.restore();
-}
+    // wall (left) warm
+    const wallg = octx.createLinearGradient(0, 0, W * 0.6, 0);
+    wallg.addColorStop(0, "#2a1f15");
+    wallg.addColorStop(1, "#1a1510");
+    octx.fillStyle = wallg;
+    octx.fillRect(0, 0, W * 0.6, H);
+    // floor
+    octx.fillStyle = "#1a1208";
+    octx.fillRect(0, H * 0.78, W, H * 0.22);
+    // floor line
+    octx.strokeStyle = "#3a2a18";
+    octx.lineWidth = 2;
+    octx.beginPath();
+    octx.moveTo(0, H * 0.78); octx.lineTo(W, H * 0.78);
+    octx.stroke();
 
-function drawTextScenes(ctx: CanvasRenderingContext2D, s: AnimState, t: number) {
-  const { width: W, height: H } = s;
-  const cx = W / 2;
-  const cy = H / 2;
-  const name = s.name.toUpperCase();
+    // fireplace (left)
+    const fx = W * 0.12, fy = H * 0.45, fw = W * 0.18, fh = H * 0.33;
+    octx.fillStyle = "#2a1a10";
+    octx.fillRect(fx, fy, fw, fh);
+    octx.fillStyle = "#ff6a20";
+    const flick = 0.7 + 0.3 * Math.sin(t * 8);
+    octx.globalAlpha = flick;
+    octx.beginPath();
+    octx.ellipse(fx + fw / 2, fy + fh * 0.7, fw * 0.25, fh * 0.2, 0, 0, Math.PI * 2);
+    octx.fillStyle = "#ffaa30";
+    octx.fill();
+    octx.globalAlpha = 1;
+    // mantel
+    octx.fillStyle = "#3a2a18";
+    octx.fillRect(fx - 10, fy - 12, fw + 20, 12);
 
-  // Scene 3: name reveal 10-16
-  const scene3 = sceneAlpha(t, 10, 16, 0.7);
-  if (scene3 > 0) {
-    // letter by letter
-    const localT = Math.max(0, t - 10);
-    const shown = name.slice(0, Math.min(name.length, Math.ceil((localT / 2.5) * name.length)));
-    const size = Math.round(H / 9);
-    // glow backdrop
-    textWithGlow(ctx, shown, cx, cy - H * 0.05, size, "#ffd700", "#ffae00", scene3);
-    // subtitle
-    if (localT > 2.8) {
-      const subAlpha = Math.min(1, (localT - 2.8) / 0.8);
-      textWithGlow(ctx, "YANGI YILINGIZ MUBORAK!", cx, cy + H * 0.08, Math.round(H / 16), "#ffffff", "#5cffb0", scene3 * subAlpha);
+    // christmas tree
+    const treeGrow = clamp(t / 4, 0, 1);
+    const ts = easeOut(treeGrow);
+    const tcx = W * 0.42, tcy = H * 0.78;
+    const treeH = H * 0.55 * ts;
+    const treeW = W * 0.32 * ts;
+    // layers
+    for (let i = 0; i < 3; i++) {
+      const ly = tcy - treeH * (0.3 + i * 0.28);
+      const lw = treeW * (1 - i * 0.22);
+      const lh = treeH * 0.32;
+      const tg = octx.createLinearGradient(tcx - lw / 2, ly, tcx + lw / 2, ly + lh);
+      tg.addColorStop(0, "#0a3a18");
+      tg.addColorStop(0.5, "#1a6a2a");
+      tg.addColorStop(1, "#0a3a18");
+      octx.fillStyle = tg;
+      octx.beginPath();
+      octx.moveTo(tcx, ly - lh * 0.3);
+      octx.lineTo(tcx - lw / 2, ly + lh);
+      octx.lineTo(tcx + lw / 2, ly + lh);
+      octx.closePath();
+      octx.fill();
     }
-  }
+    // trunk
+    octx.fillStyle = "#3a2010";
+    octx.fillRect(tcx - W * 0.02, tcy, W * 0.04, H * 0.06);
+    // star on top
+    if (ts > 0.9) {
+      octx.fillStyle = "#ffd700";
+      octx.beginPath();
+      octx.arc(tcx, tcy - treeH - H * 0.02, 8, 0, Math.PI * 2);
+      octx.fill();
+    }
 
-  // Scene 4: greeting 16-25
-  const scene4 = sceneAlpha(t, 16, 25, 0.7);
-  if (scene4 > 0) {
-    const messages = [
-      `${s.name}, kirib kelayotgan Yangi yil muborak bo'lsin!`,
-      "Yangi yil sizga cheksiz baxt olib kelsin!",
-      "Har bir kuningiz quvonch va omadga to'lsin!",
-      "Orzularingiz amalga oshsin!",
-      "Xonadoningizdan fayz-u baraka arimasin!",
+    // ornaments (blinking)
+    const ornaments = [
+      { x: -0.08, y: 0.55, c: "#e03030" },
+      { x: 0.06, y: 0.4, c: "#ffd700" },
+      { x: -0.02, y: 0.25, c: "#3060e0" },
+      { x: 0.1, y: 0.65, c: "#e030a0" },
+      { x: -0.12, y: 0.7, c: "#ffd700" },
     ];
-    const localT = t - 16;
-    const segDur = 9 / messages.length;
-    const idx = Math.min(messages.length - 1, Math.floor(localT / segDur));
-    const segT = (localT - idx * segDur) / segDur;
-    const msgAlpha = Math.min(1, segT * 2) * (segT > 0.85 ? (1 - segT) / 0.15 : 1);
-    const size = Math.round(H / 20);
-    textWithGlow(ctx, messages[idx], cx, cy, size, "#ffeaa7", "#ffd700", scene4 * Math.max(0.2, msgAlpha));
-  }
-
-  // Scene 5: fireworks celebration 25-32, name again
-  const scene5 = sceneAlpha(t, 25, 32, 0.7);
-  if (scene5 > 0) {
-    const size = Math.round(H / 10);
-    textWithGlow(ctx, name, cx, cy - H * 0.05, size, "#ffd700", "#ff6b6b", scene5);
-    const subAlpha = scene5 * (0.5 + 0.5 * Math.sin(t * 4));
-    textWithGlow(ctx, "🎉 BAYRAM MUBORAK! 🎉", cx, cy + H * 0.08, Math.round(H / 18), "#ffffff", "#6bc5ff", subAlpha);
-  }
-
-  // Scene 6: final 32-36
-  const scene6 = sceneAlpha(t, 32, 36.5, 0.6);
-  if (scene6 > 0) {
-    const localT = t - 32;
-    textWithGlow(ctx, "🎄 YANGI YIL MUBORAK!", cx, cy - H * 0.12, Math.round(H / 11), "#ffd700", "#ffae00", scene6);
-    if (localT > 0.6) {
-      const a = Math.min(1, (localT - 0.6) / 0.6);
-      textWithGlow(ctx, "Eng ezgu tilaklar bilan!", cx, cy + H * 0.02, Math.round(H / 20), "#ffffff", "#5cffb0", scene6 * a);
+    for (let i = 0; i < ornaments.length; i++) {
+      const o = ornaments[i];
+      const blink = 0.6 + 0.4 * Math.sin(t * 3 + i);
+      octx.globalAlpha = blink;
+      octx.fillStyle = o.c;
+      octx.beginPath();
+      octx.arc(tcx + treeW * o.x, tcy - treeH * o.y, 7, 0, Math.PI * 2);
+      octx.fill();
+      octx.globalAlpha = 1;
     }
-    if (localT > 1.2) {
-      const a = Math.min(1, (localT - 1.2) / 0.6);
-      textWithGlow(ctx, name, cx, cy + H * 0.16, Math.round(H / 14), "#ffeaa7", "#ffd700", scene6 * a);
+
+    // lights (strings)
+    octx.fillStyle = "#fff";
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2 + t * 0.5;
+      const r = treeW * 0.35;
+      const lx = tcx + Math.cos(a) * r * 0.6;
+      const ly = tcy - treeH * 0.3 - Math.sin(a) * treeH * 0.25;
+      const lightBlink = 0.5 + 0.5 * Math.sin(t * 5 + i);
+      octx.globalAlpha = lightBlink;
+      octx.fillStyle = i % 2 === 0 ? "#ffdd66" : "#66ddff";
+      octx.fillRect(lx, ly, 3, 3);
+      octx.globalAlpha = 1;
+    }
+
+    // gifts at base
+    const gifts = [{ x: -0.18, c: "#c03030" }, { x: 0, c: "#30a030" }, { x: 0.16, c: "#c0a030" }];
+    for (const g of gifts) {
+      octx.fillStyle = g.c;
+      octx.fillRect(tcx + treeW * g.x - 18, tcy + 5, 36, 28);
+      octx.fillStyle = "#ffd700";
+      octx.fillRect(tcx + treeW * g.x - 2, tcy + 5, 4, 28);
+      octx.fillRect(tcx + treeW * g.x - 18, tcy + 17, 36, 4);
+    }
+
+    // snow falling
+    for (const p of snow) {
+      const yy = (p.y + t * p.v) % H;
+      octx.fillStyle = `rgba(255,255,255,${0.5 + p.s * 0.3})`;
+      octx.fillRect(p.x, yy, p.s * 2, p.s * 2);
+    }
+
+    // name reveal in ornament (phase D)
+    if (t >= 18 && t < 24) {
+      const u = easeInOut(clamp((t - 18) / 6, 0, 1));
+      const focusOrn = ornaments[2];
+      const ox = tcx + treeW * focusOrn.x;
+      const oy = tcy - treeH * focusOrn.y;
+      octx.save();
+      octx.translate(ox, oy);
+      octx.scale(1 + u * 3, 1 + u * 3);
+      octx.globalAlpha = u;
+      octx.fillStyle = "rgba(0,0,0,0.6)";
+      octx.beginPath();
+      octx.arc(0, 0, 40, 0, Math.PI * 2);
+      octx.fill();
+      octx.fillStyle = "#ffd700";
+      octx.font = "bold 14px monospace";
+      octx.textAlign = "center";
+      octx.textBaseline = "middle";
+      // wrap name
+      octx.fillText(name, 0, 0);
+      octx.globalAlpha = 1;
+      octx.restore();
+    }
+
+    // dim background in phase D
+    if (t >= 18 && t < 24) {
+      const u = easeInOut(clamp((t - 18) / 6, 0, 1));
+      octx.fillStyle = `rgba(0,0,0,${u * 0.55})`;
+      octx.fillRect(0, 0, W, H);
+    }
+
+    // final greeting scene (phase E)
+    if (t >= 24) {
+      const u = easeInOut(clamp((t - 24) / 3, 0, 1));
+      // darken
+      octx.fillStyle = "rgba(0,0,0,0.4)";
+      octx.fillRect(0, 0, W, H);
+      octx.globalAlpha = u;
+      octx.fillStyle = "#ffd700";
+      octx.font = "bold 48px monospace";
+      octx.textAlign = "center";
+      octx.textBaseline = "middle";
+      octx.fillText("YANGI YILINGIZ", W / 2, H * 0.28);
+      octx.font = "bold 72px monospace";
+      octx.fillStyle = "#ffffff";
+      octx.fillText(name.toUpperCase(), W / 2, H / 2);
+      octx.font = "bold 36px monospace";
+      octx.fillStyle = "#ffd700";
+      octx.fillText("YANGI YILINGIZ MUBORAK BO'LSIN!", W / 2, H * 0.75);
+      octx.globalAlpha = 1;
+    }
+
+    octx.restore();
+  }
+
+  function toAscii() {
+    const img = octx.getImageData(0, 0, width, height);
+    const data = img.data;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = "#050d1f";
+    ctx.fillRect(0, 0, width, height);
+    ctx.font = `${FONT_SIZE}px monospace`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const x0 = c * CELL_W;
+        const y0 = r * CELL_H;
+        let rsum = 0, gsum = 0, bsum = 0, n = 0;
+        for (let yy = 0; yy < CELL_H; yy += 2) {
+          for (let xx = 0; xx < CELL_W; xx += 2) {
+            const idx = ((y0 + yy) * width + (x0 + xx)) * 4;
+            rsum += data[idx];
+            gsum += data[idx + 1];
+            bsum += data[idx + 2];
+            n++;
+          }
+        }
+        const rr = rsum / n, gg = gsum / n, bb = bsum / n;
+        const lum = 0.299 * rr + 0.587 * gg + 0.114 * bb;
+        if (lum < 18) continue;
+        const ci = Math.floor((lum / 255) * (CHARS.length - 1));
+        const ch = CHARS[ci];
+        if (ch === " ") continue;
+        ctx.fillStyle = `rgb(${Math.round(rr)},${Math.round(gg)},${Math.round(bb)})`;
+        ctx.fillText(ch, x0 + CELL_W / 2, y0 + CELL_H / 2);
+      }
     }
   }
 
-  // Scene 1/2 intro text maybe
-  const intro = sceneAlpha(t, 0, 5, 0.8);
-  if (intro > 0 && t < 4) {
-    const a = intro * (t > 1 ? 1 : t);
-    textWithGlow(ctx, "Yangi yilni o'zgacha tabriklang", cx, H * 0.82, Math.round(H / 26), "#cfe8ff", "#6bc5ff", a * 0.7);
+  function render(t: number) {
+    drawScene(t);
+    toAscii();
   }
+
+  function loop(now: number) {
+    if (!playing) return;
+    if (!startTime) startTime = now;
+    const t = isSeeking ? seekT : (now - startTime) / 1000;
+    if (t >= DURATION) {
+      playing = false;
+      render(DURATION);
+      return;
+    }
+    render(t);
+    raf = requestAnimationFrame(loop);
+  }
+
+  return {
+    duration: DURATION,
+    play() {
+      playing = true;
+      startTime = 0;
+      isSeeking = false;
+      raf = requestAnimationFrame(loop);
+    },
+    pause() {
+      playing = false;
+      if (raf) cancelAnimationFrame(raf);
+    },
+    seek(time: number) {
+      isSeeking = true;
+      seekT = clamp(time, 0, DURATION);
+      render(seekT);
+    },
+    stop() {
+      playing = false;
+      if (raf) cancelAnimationFrame(raf);
+    },
+  };
 }

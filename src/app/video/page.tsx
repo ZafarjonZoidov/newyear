@@ -2,7 +2,7 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { ASPECT_DIMENSIONS, sizeToAspect, sizeLabel, type AspectRatio } from "@/lib/types";
-import { createController } from "@/lib/animController";
+import { createController } from "@/lib/animation";
 import { recordCanvas, toMp4 } from "@/lib/recorder";
 
 const LOADING_MSGS = [

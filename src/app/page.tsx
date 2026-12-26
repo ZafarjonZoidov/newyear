@@ -1,13 +1,63 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ASPECT_DIMENSIONS, type AspectRatio } from "@/lib/types";
+import { createController } from "@/lib/animation";
 
 export default function Home() {
   const router = useRouter();
   const [name, setName] = useState("");
   const [ratio, setRatio] = useState<AspectRatio>("9_16");
   const [error, setError] = useState("");
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    let ctrl: ReturnType<typeof createController> | null = null;
+    let raf = 0;
+    let time = 0;
+    let last = 0;
+    let disposed = false;
+
+    function setup() {
+      const cw = canvas!.clientWidth || window.innerWidth;
+      const ch = canvas!.clientHeight || window.innerHeight;
+      const w = Math.max(320, Math.floor(cw * 0.5));
+      const h = Math.max(180, Math.floor(ch * 0.5));
+      if (w < 10 || h < 10) return;
+      ctrl = createController(canvas!, "2026", w, h);
+      time = 0;
+      last = performance.now();
+    }
+    setup();
+
+    function loop(now: number) {
+      if (disposed) return;
+      if (!ctrl) { raf = requestAnimationFrame(loop); return; }
+      const dt = (now - last) / 1000;
+      last = now;
+      time += dt;
+      if (time >= ctrl.duration) time = 0;
+      ctrl.seek(time);
+      raf = requestAnimationFrame(loop);
+    }
+    raf = requestAnimationFrame(loop);
+
+    function onResize() {
+      // recreate on significant resize
+      if (ctrl) ctrl.stop();
+      setup();
+    }
+    window.addEventListener("resize", onResize);
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", onResize);
+      if (ctrl) ctrl.stop();
+    };
+  }, []);
 
   function handleGenerate() {
     const trimmed = name.trim();
@@ -19,9 +69,8 @@ export default function Home() {
 
   return (
     <main className="min-h-screen relative overflow-hidden bg-[#050d24] text-white">
-      {/* background */}
-      <div className="absolute inset-0 bg-gradient-to-b from-[#0a1a3a] via-[#050d24] to-[#020611]" />
-      <SnowBg />
+      <canvas ref={canvasRef} className="absolute inset-0 w-full h-full opacity-40" />
+      <div className="absolute inset-0 bg-gradient-to-b from-[#0a1a3a]/60 via-[#050d24]/40 to-[#020611]/80 pointer-events-none" />
       <div className="relative z-10 max-w-5xl mx-auto px-4 py-12 flex flex-col items-center gap-8">
         <h1 className="text-3xl md:text-5xl font-bold text-center bg-gradient-to-r from-[#ffd700] via-[#ffeaa7] to-[#ffd700] bg-clip-text text-transparent drop-shadow-[0_0_20px_rgba(255,215,0,0.4)]">
           YANGI YILNI O&apos;ZGACHA TABRIKLANG! 🎄
@@ -29,20 +78,6 @@ export default function Home() {
         <p className="text-center text-lg text-blue-100/80 max-w-2xl">
           Ismingiz bilan maxsus yaratilgan sehrli Yangi yil videosini yarating va yaqinlaringiz bilan ulashing.
         </p>
-
-        {/* ASCII tree preview */}
-        <pre className="font-mono text-[#5cffb0] text-xs md:text-sm leading-tight drop-shadow-[0_0_12px_rgba(92,255,176,0.6)] select-none">
-{`        *
-       /\\
-      /**\\
-     /****\\
-    /******\\
-   /********\\
-  /**********\\
- /************\\
-       ||
-       ||`}
-        </pre>
 
         <div className="w-full max-w-md glass rounded-2xl p-6 flex flex-col gap-5">
           <div>
@@ -58,68 +93,33 @@ export default function Home() {
           </div>
 
           <div>
-            <p className="mb-2 text-sm text-blue-100">Video formati</p>
+            <label className="block mb-2 text-sm text-blue-100">Video formati</label>
             <div className="grid grid-cols-3 gap-3">
-              {(Object.keys(ASPECT_DIMENSIONS) as AspectRatio[]).map((r) => {
-                const d = ASPECT_DIMENSIONS[r];
-                const selected = ratio === r;
-                return (
-                  <button
-                    key={r}
-                    onClick={() => setRatio(r)}
-                    className={`aspect-card rounded-xl p-3 border transition-all ${selected ? "border-[#ffd700] bg-[#ffd700]/10 shadow-[0_0_16px_rgba(255,215,0,0.4)]" : "border-white/10 bg-white/5 hover:border-white/30"}`}
-                  >
-                    <div className="flex justify-center mb-2">
-                      <div className={`border-2 ${selected ? "border-[#ffd700]" : "border-blue-200/40"} rounded`} style={{ width: r === "16_9" ? 48 : r === "9_16" ? 18 : 30, height: r === "16_9" ? 27 : r === "9_16" ? 32 : 30 }} />
-                    </div>
-                    <div className="text-xs font-semibold">{d.label.split(" — ")[0]}</div>
-                    <div className="text-[10px] text-blue-200/60">{d.width}x{d.height}</div>
-                  </button>
-                );
-              })}
+              {(["9_16", "16_9", "1_1"] as AspectRatio[]).map((r) => (
+                <button
+                  key={r}
+                  onClick={() => setRatio(r)}
+                  className={`p-3 rounded-xl border text-sm transition ${ratio === r ? "border-[#ffd700] bg-[#ffd700]/10 text-[#ffd700]" : "border-white/10 bg-white/5 hover:border-white/30"}`}
+                >
+                  {r.replace("_", ":")}
+                  <div className="text-xs opacity-60 mt-1">{ASPECT_DIMENSIONS[r].width}×{ASPECT_DIMENSIONS[r].height}</div>
+                </button>
+              ))}
             </div>
           </div>
 
           <button
             onClick={handleGenerate}
-            className="w-full py-4 rounded-xl font-bold text-lg bg-gradient-to-r from-[#ffd700] to-[#ffae00] text-black shadow-[0_0_24px_rgba(255,215,0,0.5)] hover:scale-[1.02] transition-transform"
+            className="w-full py-4 rounded-xl bg-gradient-to-r from-[#ffd700] to-[#ffae00] text-black font-bold text-lg shadow-[0_0_24px_rgba(255,215,0,0.5)] hover:shadow-[0_0_32px_rgba(255,215,0,0.7)] transition"
           >
-            ✨ TABRIK VIDEOSINI YARATISH
+            TABRIK VIDEOSINI YARATISH
           </button>
         </div>
-      </div>
-      <style jsx global>{`
-        .glass { background: rgba(255,255,255,0.05); backdrop-filter: blur(12px); border: 1px solid rgba(255,215,0,0.15); }
-      `}</style>
-    </main>
-  );
-}
 
-function SnowBg() {
-  return (
-    <div className="absolute inset-0 pointer-events-none overflow-hidden">
-      {Array.from({ length: 40 }).map((_, i) => {
-        const r = (n: number) => (Math.sin(i * 997 + n) + 1) / 2;
-        return (
-        <span
-          key={i}
-          className="absolute text-white/60 animate-fall"
-          style={{
-            left: `${r(1) * 100}%`,
-            top: `${r(2) * -20}%`,
-            fontSize: `${4 + r(3) * 8}px`,
-            animationDuration: `${6 + r(4) * 8}s`,
-            animationDelay: `${r(5) * 8}s`,
-          }}
-        >
-          ❄
-        </span>
-        );
-      })}
-      <style jsx>{`
-        @keyframes fall { 0% { transform: translateY(0); opacity: 0; } 10% { opacity: 1; } 100% { transform: translateY(110vh); opacity: 0; } }
-        .animate-fall { animation-name: fall; animation-timing-function: linear; animation-iteration-count: infinite; }
-      `}</style>
-    </div>
+        <style jsx global>{`
+          .glass { background: rgba(255,255,255,0.05); backdrop-filter: blur(12px); border: 1px solid rgba(255,215,0,0.15); }
+        `}</style>
+      </div>
+    </main>
   );
 }
