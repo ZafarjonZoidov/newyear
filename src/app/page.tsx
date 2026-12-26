@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createController } from "@/lib/animation";
+import { createFireworks } from "@/lib/fireworks";
 
 export default function Home() {
   const router = useRouter();
@@ -12,33 +12,8 @@ export default function Home() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    let ctrl: ReturnType<typeof createController> | null = null;
-    let disposed = false;
-
-    function setup() {
-      const cw = canvas!.clientWidth || window.innerWidth;
-      const ch = canvas!.clientHeight || window.innerHeight;
-      const w = Math.max(320, Math.floor(cw * 0.5));
-      const h = Math.max(180, Math.floor(ch * 0.5));
-      if (w < 10 || h < 10) return;
-      if (ctrl) ctrl.stop();
-      ctrl = createController(canvas!, "2026", w, h, () => {
-        if (!disposed && ctrl) ctrl.play();
-      });
-      ctrl.play();
-    }
-    setup();
-
-    function onResize() {
-      setup();
-    }
-    window.addEventListener("resize", onResize);
-
-    return () => {
-      disposed = true;
-      window.removeEventListener("resize", onResize);
-      if (ctrl) ctrl.stop();
-    };
+    const fw = createFireworks(canvas);
+    return () => fw.stop();
   }, []);
 
   function handleGenerate() {
@@ -51,8 +26,8 @@ export default function Home() {
 
   return (
     <main className="min-h-screen relative overflow-hidden bg-[#05070c] text-white">
-      <canvas ref={canvasRef} className="absolute inset-0 w-full h-full opacity-50" />
-      <div className="absolute inset-0 bg-gradient-to-b from-[#05070c]/40 via-[#05070c]/30 to-[#05070c]/70 pointer-events-none" />
+      <canvas ref={canvasRef} className="absolute inset-0 w-full h-full opacity-70" />
+      <div className="absolute inset-0 bg-gradient-to-b from-[#05070c]/30 via-[#05070c]/20 to-[#05070c]/60 pointer-events-none" />
       <div className="relative z-10 max-w-5xl mx-auto px-4 py-12 flex flex-col items-center justify-center min-h-screen gap-8">
         <h1 className="text-3xl md:text-5xl font-bold text-center bg-gradient-to-r from-[#ffd700] via-[#ffeaa7] to-[#ffd700] bg-clip-text text-transparent drop-shadow-[0_0_20px_rgba(255,215,0,0.4)]">
           YANGI YIL TABRIGI

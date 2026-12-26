@@ -923,30 +923,84 @@ export function createController(
       }
     }
 
-    // fireplace (left) as ASCII art
+    // fireplace (left) as ASCII art, with a live ASCII flame (same glyph grammar as the tree)
     const fx = W * 0.1, fy = H * 0.5, fw = W * 0.16, fh = H * 0.26;
     const fCols = Math.max(5, Math.floor(fw / cellW));
     const fRows = Math.max(5, Math.floor(fh / (cellH * 0.9)));
-    ctx.font = `${Math.max(8, cellH * 0.9)}px monospace`;
+    const rowH = cellH * 0.9;
+    ctx.font = `${Math.max(8, rowH)}px monospace`;
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
+    const FIRE_RAMP = " .'^~+*#%@";
+    const fireTopRow = 1;
+    const logRow = fRows - 2;
     for (let r = 0; r < fRows; r++) {
       for (let c = 0; c < fCols; c++) {
         const x = fx + c * cellW;
-        const y = fy + r * cellH * 0.9;
+        const y = fy + r * rowH;
         const isFrame = r === 0 || r === fRows - 1 || c === 0 || c === fCols - 1;
-        let ch = "#";
-        if (isFrame) ch = (r === 0) ? "=" : (c === 0 || c === fCols - 1 ? "|" : "_");
-        ctx.fillStyle = "rgba(40,25,15,0.9)";
-        if (r > 1 && r < fRows - 1 && c > 0 && c < fCols - 1) {
-          const flick = 0.7 + 0.3 * Math.sin(t * 8 + r);
-          if (r > fRows * 0.55) { ch = flick > 0.85 ? "@" : "*"; ctx.fillStyle = "#ff6a20"; }
-          else { ch = flick > 0.8 ? "^" : "*"; ctx.fillStyle = "#ffaa30"; }
-          ctx.globalAlpha = flick;
+        if (isFrame) {
+          const ch = r === 0 ? "=" : c === 0 || c === fCols - 1 ? "|" : "_";
+          ctx.fillStyle = "rgba(90,65,40,0.95)";
+          ctx.fillText(ch, x, y);
+          continue;
         }
+        if (r === logRow) {
+          // logs with glowing embers
+          const ember = 0.55 + 0.45 * Math.sin(t * 7.5 + c * 1.9 + (c % 2) * 0.8);
+          const ch = c % 4 === 2 ? "#" : c % 2 === 0 ? "=" : "-";
+          ctx.globalAlpha = 0.55 + 0.45 * ember;
+          ctx.fillStyle = ember > 0.35 ? "#ff8a2a" : "#c2571a";
+          ctx.fillText(ch, x, y);
+          ctx.globalAlpha = 1;
+          continue;
+        }
+        // flame cell: heat field with sway and turbulence, glyph picked from the fire ramp
+        const u = ((c - 1) / Math.max(1, fCols - 3)) * 2 - 1;
+        const alt = 1 - (r - fireTopRow) / Math.max(1, logRow - fireTopRow); // 0 at flame base .. 1 at top
+        const sway = Math.sin(t * 3.1 + alt * 4.2) * 0.24 * alt + Math.sin(t * 5.7 - alt * 6.0 + 1.7) * 0.11 * alt;
+        const uu = u - sway;
+        const reach = 0.95 - 0.5 * alt; // wide at the base, narrows upward
+        const lateral = Math.abs(uu) / reach;
+        let heat = 1.0 - alt * 0.95 - lateral * 1.08;
+        heat += Math.sin(uu * 5.5 + t * 4.6 + alt * 3.0) * 0.17;
+        heat += Math.sin(uu * 9.0 - t * 7.3 + alt * 7.0 + 1.3) * 0.11;
+        heat += Math.sin(t * 10.4 + alt * 12.0 - uu * 2.5) * 0.09;
+        heat += Math.sin(uu * 14.0 + alt * 9.0 - t * 5.2) * 0.07;
+        heat = clamp(heat, 0, 1);
+        const ri = Math.floor(heat * (FIRE_RAMP.length - 1) + 0.35);
+        if (ri <= 0) continue;
+        const ch = FIRE_RAMP[ri];
+        ctx.fillStyle =
+          heat > 0.82 ? "#fff6c8" :
+          heat > 0.64 ? "#ffd84a" :
+          heat > 0.48 ? "#ffab2e" :
+          heat > 0.32 ? "#ff7a16" :
+          heat > 0.18 ? "#e0450f" : "#8f2408";
+        ctx.globalAlpha = 0.55 + 0.45 * clamp(heat * 1.5, 0, 1);
         ctx.fillText(ch, x, y);
         ctx.globalAlpha = 1;
       }
+    }
+    // rising sparks and embers
+    const baseY = fy + logRow * rowH;
+    const sparkTop = fy + fireTopRow * rowH;
+    const sparkCount = Math.max(8, Math.min(24, Math.round(fCols * 1.4)));
+    for (let i = 0; i < sparkCount; i++) {
+      const h1 = Math.abs(Math.sin(i * 12.9898 + 0.3) * 43758.5453) % 1;
+      const h2 = Math.abs(Math.sin(i * 78.233 + 1.7) * 24634.6345) % 1;
+      const h3 = Math.abs(Math.sin(i * 37.719 + 4.2) * 15731.743) % 1;
+      const period = 1.4 + h1 * 1.8;
+      const age = (((t / period + h2) % 1) + 1) % 1;
+      if (age > 0.86) continue;
+      const lt = age / 0.86;
+      const sx = fx + cellW * 1.4 + h3 * (fw - cellW * 2.8) + Math.sin(t * 2.4 + i * 1.9) * cellW * 1.3 * lt + (h1 - 0.5) * cellW * 2 * lt;
+      const sy = baseY - lt * (baseY - sparkTop) * (0.75 + h2 * 0.3);
+      const flick = 0.6 + 0.4 * Math.sin(t * 13.0 + i * 2.1);
+      ctx.globalAlpha = clamp((1 - lt) * flick, 0, 1);
+      ctx.fillStyle = age < 0.4 ? "#ffe08a" : "#ff8a2a";
+      ctx.fillText(lt < 0.3 ? "*" : lt < 0.65 ? "+" : ".", sx, sy);
+      ctx.globalAlpha = 1;
     }
     // mantel
     ctx.fillStyle = "rgba(70,50,30,0.9)";
