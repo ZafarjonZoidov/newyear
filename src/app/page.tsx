@@ -1,13 +1,11 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ASPECT_DIMENSIONS, type AspectRatio } from "@/lib/types";
 import { createController } from "@/lib/animation";
 
 export default function Home() {
   const router = useRouter();
   const [name, setName] = useState("");
-  const [ratio, setRatio] = useState<AspectRatio>("9_16");
   const [error, setError] = useState("");
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -64,7 +62,7 @@ export default function Home() {
     if (!trimmed) { setError("Iltimos, ismingizni kiriting."); return; }
     if (trimmed.length > 40) { setError("Ism 40 belgidan oshmasin."); return; }
     setError("");
-    router.push(`/video?ism=${encodeURIComponent(trimmed)}&size=${ratio}`);
+    router.push(`/video?ism=${encodeURIComponent(trimmed)}`);
   }
 
   return (
@@ -92,27 +90,12 @@ export default function Home() {
             {error && <p className="text-red-400 text-sm mt-2">{error}</p>}
           </div>
 
-          <div>
-            <label className="block mb-2 text-sm text-blue-100">Video formati</label>
-            <div className="grid grid-cols-3 gap-3">
-              {(["9_16", "16_9", "1_1"] as AspectRatio[]).map((r) => (
-                <button
-                  key={r}
-                  onClick={() => setRatio(r)}
-                  className={`p-3 rounded-xl border text-sm transition ${ratio === r ? "border-[#ffd700] bg-[#ffd700]/10 text-[#ffd700]" : "border-white/10 bg-white/5 hover:border-white/30"}`}
-                >
-                  {r.replace("_", ":")}
-                  <div className="text-xs opacity-60 mt-1">{ASPECT_DIMENSIONS[r].width}×{ASPECT_DIMENSIONS[r].height}</div>
-                </button>
-              ))}
-            </div>
-          </div>
 
           <button
             onClick={handleGenerate}
             className="w-full py-4 rounded-xl bg-gradient-to-r from-[#ffd700] to-[#ffae00] text-black font-bold text-lg shadow-[0_0_24px_rgba(255,215,0,0.5)] hover:shadow-[0_0_32px_rgba(255,215,0,0.7)] transition"
           >
-            TABRIK VIDEOSINI YARATISH
+            TABRIKNI KO&apos;RISH
           </button>
         </div>
 

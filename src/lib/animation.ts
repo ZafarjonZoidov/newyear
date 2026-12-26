@@ -16,7 +16,7 @@ function easeOut(t: number) {
   return 1 - Math.pow(1 - t, 3);
 }
 
-export function createController(canvas: HTMLCanvasElement, name: string, width: number, height: number) {
+export function createController(canvas: HTMLCanvasElement, name: string, width: number, height: number, onEnd?: () => void) {
   const ctx = canvas.getContext("2d")!;
   canvas.width = width;
   canvas.height = height;
@@ -47,6 +47,7 @@ export function createController(canvas: HTMLCanvasElement, name: string, width:
   let raf = 0;
   let seekT = 0;
   let isSeeking = false;
+  let currentTime = 0;
 
   function cameraAt(t: number) {
     // returns {zoom, panX, panY}
@@ -345,15 +346,20 @@ export function createController(canvas: HTMLCanvasElement, name: string, width:
     const t = isSeeking ? seekT : (now - startTime) / 1000;
     if (t >= DURATION) {
       playing = false;
+      currentTime = DURATION;
       render(DURATION);
+      if (onEnd) onEnd();
       return;
     }
+    currentTime = t;
     render(t);
     raf = requestAnimationFrame(loop);
   }
 
   return {
     duration: DURATION,
+    get time() { return currentTime; },
+    get playing() { return playing; },
     play() {
       playing = true;
       startTime = 0;
@@ -367,6 +373,7 @@ export function createController(canvas: HTMLCanvasElement, name: string, width:
     seek(time: number) {
       isSeeking = true;
       seekT = clamp(time, 0, DURATION);
+      currentTime = seekT;
       render(seekT);
     },
     stop() {
