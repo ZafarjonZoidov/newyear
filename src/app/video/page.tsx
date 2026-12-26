@@ -27,16 +27,20 @@ function VideoInner() {
       const h = window.innerHeight;
       canvas!.width = w;
       canvas!.height = h;
-      const ctrl = createController(canvas!, name, w, h, () => {
-        if (!disposed) setFinished(true);
-      });
-      ctrlRef.current = ctrl;
-      ctrl.play();
-      setStarted(true);
+      try {
+        const ctrl = createController(canvas!, name, w, h, () => {
+          if (!disposed) setFinished(true);
+        });
+        ctrlRef.current = ctrl;
+        ctrl.play();
+        setStarted(true);
+      } catch (e) {
+        console.error('CREATE ERROR', e);
+      }
     }
     setup();
     function onResize() {
-      // ignore resize mid-animation to avoid reset
+      // ignore mid-animation to avoid reset
     }
     window.addEventListener("resize", onResize);
     return () => {
@@ -49,21 +53,30 @@ function VideoInner() {
   function restart() {
     router.push("/");
   }
+  function changeName() {
+    router.push("/");
+  }
 
   if (!name) {
-    return <div className="min-h-screen bg-[#050d24] text-white flex items-center justify-center">Yuklanmoqda...</div>;
+    return <div className="min-h-screen bg-[#05070c] text-white flex items-center justify-center">Yuklanmoqda...</div>;
   }
 
   return (
-    <main className="fixed inset-0 bg-[#050d24] overflow-hidden">
+    <main className="fixed inset-0 bg-[#05070c] overflow-hidden">
       <canvas ref={canvasRef} className="block w-full h-full" />
       {finished && (
-        <div className="absolute inset-0 flex items-end justify-center pb-10 pointer-events-none">
+        <div className="absolute inset-0 flex items-end justify-center pb-10 gap-3 pointer-events-none">
           <button
             onClick={restart}
             className="pointer-events-auto px-6 py-3 rounded-xl bg-gradient-to-r from-[#ffd700] to-[#ffae00] text-black font-bold shadow-[0_0_24px_rgba(255,215,0,0.5)]"
           >
             Qaytadan boshlash
+          </button>
+          <button
+            onClick={changeName}
+            className="pointer-events-auto px-6 py-3 rounded-xl bg-white/10 text-white font-bold border border-white/20 backdrop-blur"
+          >
+            Ismni o&apos;zgartirish
           </button>
         </div>
       )}
@@ -76,7 +89,7 @@ function VideoInner() {
 
 export default function VideoPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#050d24] text-white flex items-center justify-center">Yuklanmoqda...</div>}>
+    <Suspense fallback={<div className="min-h-screen bg-[#05070c] text-white flex items-center justify-center">Yuklanmoqda...</div>}>
       <VideoInner />
     </Suspense>
   );

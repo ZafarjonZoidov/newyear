@@ -6,8 +6,8 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Yangi yil tabrigi — ASCII video generator",
-  description: "Ismingiz bilan maxsus Yangi yil videosi yarating va ulashing.",
+  title: "Yangi yil tabrigi — 3D ASCII",
+  description: "Ismingiz bilan maxsus 3D ASCII Yangi yil tabrigi.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

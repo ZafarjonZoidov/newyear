@@ -13,9 +13,6 @@ export default function Home() {
     const canvas = canvasRef.current;
     if (!canvas) return;
     let ctrl: ReturnType<typeof createController> | null = null;
-    let raf = 0;
-    let time = 0;
-    let last = 0;
     let disposed = false;
 
     function setup() {
@@ -24,34 +21,21 @@ export default function Home() {
       const w = Math.max(320, Math.floor(cw * 0.5));
       const h = Math.max(180, Math.floor(ch * 0.5));
       if (w < 10 || h < 10) return;
-      ctrl = createController(canvas!, "2026", w, h);
-      time = 0;
-      last = performance.now();
+      if (ctrl) ctrl.stop();
+      ctrl = createController(canvas!, "2026", w, h, () => {
+        if (!disposed && ctrl) ctrl.play();
+      });
+      ctrl.play();
     }
     setup();
 
-    function loop(now: number) {
-      if (disposed) return;
-      if (!ctrl) { raf = requestAnimationFrame(loop); return; }
-      const dt = (now - last) / 1000;
-      last = now;
-      time += dt;
-      if (time >= ctrl.duration) time = 0;
-      ctrl.seek(time);
-      raf = requestAnimationFrame(loop);
-    }
-    raf = requestAnimationFrame(loop);
-
     function onResize() {
-      // recreate on significant resize
-      if (ctrl) ctrl.stop();
       setup();
     }
     window.addEventListener("resize", onResize);
 
     return () => {
       disposed = true;
-      cancelAnimationFrame(raf);
       window.removeEventListener("resize", onResize);
       if (ctrl) ctrl.stop();
     };
@@ -66,42 +50,35 @@ export default function Home() {
   }
 
   return (
-    <main className="min-h-screen relative overflow-hidden bg-[#050d24] text-white">
-      <canvas ref={canvasRef} className="absolute inset-0 w-full h-full opacity-40" />
-      <div className="absolute inset-0 bg-gradient-to-b from-[#0a1a3a]/60 via-[#050d24]/40 to-[#020611]/80 pointer-events-none" />
-      <div className="relative z-10 max-w-5xl mx-auto px-4 py-12 flex flex-col items-center gap-8">
+    <main className="min-h-screen relative overflow-hidden bg-[#05070c] text-white">
+      <canvas ref={canvasRef} className="absolute inset-0 w-full h-full opacity-50" />
+      <div className="absolute inset-0 bg-gradient-to-b from-[#05070c]/40 via-[#05070c]/30 to-[#05070c]/70 pointer-events-none" />
+      <div className="relative z-10 max-w-5xl mx-auto px-4 py-12 flex flex-col items-center justify-center min-h-screen gap-8">
         <h1 className="text-3xl md:text-5xl font-bold text-center bg-gradient-to-r from-[#ffd700] via-[#ffeaa7] to-[#ffd700] bg-clip-text text-transparent drop-shadow-[0_0_20px_rgba(255,215,0,0.4)]">
-          YANGI YILNI O&apos;ZGACHA TABRIKLANG! 🎄
+          YANGI YIL TABRIGI
         </h1>
-        <p className="text-center text-lg text-blue-100/80 max-w-2xl">
-          Ismingiz bilan maxsus yaratilgan sehrli Yangi yil videosini yarating va yaqinlaringiz bilan ulashing.
-        </p>
 
-        <div className="w-full max-w-md glass rounded-2xl p-6 flex flex-col gap-5">
+        <div className="w-full max-w-md rounded-2xl p-6 flex flex-col gap-5 bg-white/5 backdrop-blur-md border border-[#ffd700]/20">
           <div>
             <label className="block mb-2 text-sm text-blue-100">Ismingizni kiriting</label>
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Masalan: Azizbek"
+              placeholder="Ismingizni kiriting..."
               maxLength={40}
               className="w-full px-4 py-3 rounded-xl bg-white/5 border border-[#ffd700]/30 focus:border-[#ffd700] outline-none text-white placeholder-blue-200/40"
+              onKeyDown={(e) => { if (e.key === "Enter") handleGenerate(); }}
             />
             {error && <p className="text-red-400 text-sm mt-2">{error}</p>}
           </div>
-
 
           <button
             onClick={handleGenerate}
             className="w-full py-4 rounded-xl bg-gradient-to-r from-[#ffd700] to-[#ffae00] text-black font-bold text-lg shadow-[0_0_24px_rgba(255,215,0,0.5)] hover:shadow-[0_0_32px_rgba(255,215,0,0.7)] transition"
           >
-            TABRIKNI KO&apos;RISH
+            Sehrni boshlash ✨
           </button>
         </div>
-
-        <style jsx global>{`
-          .glass { background: rgba(255,255,255,0.05); backdrop-filter: blur(12px); border: 1px solid rgba(255,215,0,0.15); }
-        `}</style>
       </div>
     </main>
   );
